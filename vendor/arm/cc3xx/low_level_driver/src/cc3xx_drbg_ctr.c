@@ -467,6 +467,7 @@ cc3xx_err_t cc3xx_lowlevel_drbg_ctr_generate(
 
     if ((len_bits == 0) || (len_bits > CC3XX_DRBG_MAX_REQUEST_BITS) ||
         ((len_bits % 8) != 0)) {
+        NONFATAL_ERR(CC3XX_ERR_INVALID_INPUT_LENGTH);
         return CC3XX_ERR_INVALID_INPUT_LENGTH;
     }
 
