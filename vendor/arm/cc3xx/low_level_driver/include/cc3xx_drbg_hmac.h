@@ -10,6 +10,7 @@
 
 #include <stdint.h>
 #include "cc3xx_error.h"
+#include "cc3xx_drbg_limits.h"
 
 #include "cc3xx_hmac.h"
 
@@ -55,6 +56,11 @@ cc3xx_err_t cc3xx_lowlevel_drbg_hmac_instantiate(
 
 /**
  * @brief Generate random bits of data using HMAC_DRBG
+ *
+ * Requests must contain 1 to CC3XX_DRBG_MAX_REQUEST_BITS bits. Invalid
+ * lengths return CC3XX_ERR_INVALID_INPUT_LENGTH. After
+ * CC3XX_DRBG_RESEED_INTERVAL requests, CC3XX_ERR_DRBG_RESEED_REQUIRED is
+ * returned. Both errors leave the state and output unchanged.
  *
  * @param[in,out] state            A pointer to a state structure
  * @param[in] len_bits             Size in bits to be generated. Note that this does not need to be byte aligned.

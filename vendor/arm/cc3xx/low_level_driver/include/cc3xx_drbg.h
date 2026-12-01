@@ -74,8 +74,14 @@ cc3xx_err_t cc3xx_lowlevel_drbg_init(
 /**
  * @brief Generates random bits from the DRBG instance
  *
+ * Requests must contain 1 to CC3XX_DRBG_MAX_REQUEST_BITS bits. Invalid
+ * lengths return CC3XX_ERR_INVALID_INPUT_LENGTH. After
+ * CC3XX_DRBG_RESEED_INTERVAL requests, CC3XX_ERR_DRBG_RESEED_REQUIRED is
+ * returned. Both errors leave the state and output unchanged.
+ *
  * @param[in,out] state            Pointer to an instantiated DRBG generator
- * @param[in] len_bits             Size in bits to be generated. Must be byte aligned for simplicity
+ * @param[in] len_bits             Number of bits to generate; must be byte aligned
+ *                                for CTR_DRBG and Hash_DRBG
  * @param[out] returned_bits       Pointer holding the returned random bit string
  * @param[in] additional_input     Pointer to the additional input to be used
  * @param[in] additional_input_len Size in bytes of the additional input to be used

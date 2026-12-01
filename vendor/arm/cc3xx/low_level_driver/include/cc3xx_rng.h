@@ -92,6 +92,9 @@ enum cc3xx_rng_quality_t {
  *                               time to execute. This function may take a
  *                               considerable amount of time based on the test status
  *                               of the entropy source.
+ *                               DRBG requests larger than
+ *                               CC3XX_DRBG_MAX_REQUEST_BYTES are split into
+ *                               multiple Generate calls, reseeding as needed.
  *
  * @param[out] buf               Buffer to fill with random bytes.
  * @param[in] length             Size of the buffer.
