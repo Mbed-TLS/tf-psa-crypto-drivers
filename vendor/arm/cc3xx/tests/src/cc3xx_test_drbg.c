@@ -7,6 +7,7 @@
 
 #include "cc3xx_test_drbg.h"
 #include "cc3xx_drbg.h"
+#include "cc3xx_rng.h"
 #ifndef CC3XX_CONFIG_FILE
 #include "cc3xx_config.h"
 #else
@@ -254,7 +255,168 @@ void drbg_ctr_test(struct test_result_t *ret)
 }
 #endif /* CC3XX_CONFIG_DRBG_CTR_ENABLE || CC3XX_CONFIG_RNG_DRBG_CTR */
 
+/* The generic interface tests need a full-size output buffer. Keep them out
+ * of RNG-only builds, which also use this suite in small boot test images.
+ */
+#if defined(CC3XX_CONFIG_DRBG_CTR_ENABLE) || \
+    defined(CC3XX_CONFIG_DRBG_HMAC_ENABLE) || \
+    defined(CC3XX_CONFIG_DRBG_HASH_ENABLE)
+static uint32_t drbg_limit_output[(CC3XX_DRBG_MAX_REQUEST_BYTES + 24) / 4];
+
+static uint32_t *drbg_reseed_counter(struct cc3xx_drbg_state_t *state)
+{
+    switch (state->id) {
+    case CC3XX_DRBG_CTR:
+        return &state->ctr.reseed_counter;
+    case CC3XX_DRBG_HMAC:
+        return &state->hmac.reseed_counter;
+    case CC3XX_DRBG_HASH:
+        return &state->hash.reseed_counter;
+    default:
+        return NULL;
+    }
+}
+
+static void drbg_limits_test(struct test_result_t *ret, cc3xx_drbg_id_t id)
+{
+    struct cc3xx_drbg_state_t state = {0};
+    struct cc3xx_drbg_state_t saved;
+    /* Fixed test inputs, not an entropy source. */
+    const uint8_t entropy[32] = {0x35};
+    const uint8_t nonce[16] = {0x71};
+    const uint8_t additional_input[] = {0x18, 0x54, 0x29};
+    const size_t invalid_lengths[] = {
+        CC3XX_DRBG_MAX_REQUEST_BITS + 8,
+        CC3XX_DRBG_MAX_REQUEST_BITS + 1, 0, SIZE_MAX,
+    };
+    uint8_t *output = (uint8_t *)drbg_limit_output + 4;
+    uint32_t *counter;
+    cc3xx_err_t err;
+
+    TEST_ASSERT(CC3XX_DRBG_MAX_REQUEST_BITS == 524288,
+                "Unexpected SP 800-90A request limit");
+    err = cc3xx_lowlevel_drbg_init(id, &state, entropy, sizeof(entropy),
+                                 nonce, sizeof(nonce), NULL, 0);
+    TEST_ASSERT(err == CC3XX_ERR_SUCCESS, "DRBG limits init failed");
+    counter = drbg_reseed_counter(&state);
+    TEST_ASSERT(counter != NULL && *counter == 1, "Invalid initial reseed counter");
+
+    for (size_t i = 0; i < ARRAY_SIZE(invalid_lengths); i++) {
+        memcpy(&saved, &state, sizeof(saved));
+        memset(drbg_limit_output, 0xa5, sizeof(drbg_limit_output));
+        err = cc3xx_lowlevel_drbg_generate(&state, invalid_lengths[i], output,
+                                         additional_input, sizeof(additional_input));
+        TEST_ASSERT(err == CC3XX_ERR_INVALID_INPUT_LENGTH,
+                    "DRBG accepted an invalid request length");
+        TEST_ASSERT(memcmp(&state, &saved, sizeof(state)) == 0,
+                    "Rejected Generate changed the DRBG state");
+        for (size_t j = 0; j < ARRAY_SIZE(drbg_limit_output); j++) {
+            TEST_ASSERT(drbg_limit_output[j] == 0xa5a5a5a5,
+                        "Rejected Generate changed the output");
+        }
+    }
+
+    /* Immediately below and at the SP 800-90A per-request limit. */
+    for (size_t bytes = CC3XX_DRBG_MAX_REQUEST_BYTES - 1;
+         bytes <= CC3XX_DRBG_MAX_REQUEST_BYTES; bytes++) {
+        const uint32_t previous_counter = *counter;
+
+        memset(drbg_limit_output, 0xa5, sizeof(drbg_limit_output));
+        err = cc3xx_lowlevel_drbg_generate(&state, bytes * 8, output, NULL, 0);
+        TEST_ASSERT(err == CC3XX_ERR_SUCCESS, "DRBG rejected an allowed request length");
+        TEST_ASSERT(*counter == previous_counter + 1, "Generate counter did not advance once");
+        TEST_ASSERT(drbg_limit_output[0] == 0xa5a5a5a5 && output[bytes] == 0xa5,
+                    "Generate wrote outside the requested output");
+    }
+
+    /* HMAC_DRBG also supports partial-byte requests, used by ECDSA. */
+    err = cc3xx_lowlevel_drbg_generate(&state, 9, output, NULL, 0);
+    if (id == CC3XX_DRBG_HMAC) {
+        TEST_ASSERT(err == CC3XX_ERR_SUCCESS && (output[1] & 0x7f) == 0,
+                    "HMAC_DRBG partial-byte request failed");
+    } else {
+        TEST_ASSERT(err == CC3XX_ERR_INVALID_INPUT_LENGTH,
+                    "DRBG accepted a non-byte-aligned request");
+    }
+
+    /* Reach the boundary without generating billions of requests. */
+    *counter = CC3XX_DRBG_RESEED_INTERVAL;
+    err = cc3xx_lowlevel_drbg_generate(&state, 8, output, NULL, 0);
+    TEST_ASSERT(err == CC3XX_ERR_SUCCESS && *counter == UINT32_MAX,
+                "Last Generate before reseeding failed");
+    memcpy(&saved, &state, sizeof(saved));
+    memset(drbg_limit_output, 0xa5, sizeof(drbg_limit_output));
+    err = cc3xx_lowlevel_drbg_generate(&state, 8, output,
+                                     additional_input, sizeof(additional_input));
+    TEST_ASSERT(err == CC3XX_ERR_DRBG_RESEED_REQUIRED, "DRBG did not require reseeding");
+    TEST_ASSERT(memcmp(&state, &saved, sizeof(state)) == 0 && output[0] == 0xa5,
+                "Reseed-required Generate changed state or output");
+
+    err = cc3xx_lowlevel_drbg_reseed(&state, entropy, sizeof(entropy), NULL, 0);
+    TEST_ASSERT(err == CC3XX_ERR_SUCCESS && *counter == 1, "Reseed did not reset the counter");
+    err = cc3xx_lowlevel_drbg_generate(&state, 8, output, NULL, 0);
+    TEST_ASSERT(err == CC3XX_ERR_SUCCESS && *counter == 2, "Generate after reseed failed");
+    cc3xx_lowlevel_drbg_uninit(&state);
+    ret->val = TEST_PASSED;
+}
+
+#ifdef CC3XX_CONFIG_DRBG_CTR_ENABLE
+static void drbg_ctr_limits_test(struct test_result_t *ret)
+{
+    drbg_limits_test(ret, CC3XX_DRBG_CTR);
+}
+#endif
+
+#ifdef CC3XX_CONFIG_DRBG_HASH_ENABLE
+static void drbg_hash_limits_test(struct test_result_t *ret)
+{
+    drbg_limits_test(ret, CC3XX_DRBG_HASH);
+}
+#endif
+
+#ifdef CC3XX_CONFIG_DRBG_HMAC_ENABLE
+static void drbg_hmac_limits_test(struct test_result_t *ret)
+{
+    drbg_limits_test(ret, CC3XX_DRBG_HMAC);
+}
+#endif
+
+#ifdef CC3XX_CONFIG_RNG_ENABLE
+static void drbg_rng_large_request_test(struct test_result_t *ret)
+{
+    uint8_t *output = (uint8_t *)drbg_limit_output + 4;
+    const size_t bytes = CC3XX_DRBG_MAX_REQUEST_BYTES + 16;
+    cc3xx_err_t err;
+
+    memset(drbg_limit_output, 0xa5, sizeof(drbg_limit_output));
+    err = cc3xx_lowlevel_rng_get_random(output, bytes, CC3XX_RNG_DRBG);
+    TEST_ASSERT(err == CC3XX_ERR_SUCCESS, "RNG did not split a large DRBG request");
+    TEST_ASSERT(drbg_limit_output[0] == 0xa5a5a5a5 && output[bytes] == 0xa5,
+                "RNG wrote outside the requested output");
+    err = cc3xx_lowlevel_rng_get_random(output, 0, CC3XX_RNG_DRBG);
+    TEST_ASSERT(err == CC3XX_ERR_SUCCESS, "Empty RNG request failed");
+    ret->val = TEST_PASSED;
+}
+#endif
+#endif /* Generic DRBG interface enabled */
+
 static struct test_t drbg_ctr_tests[] = {
+    /* Large-buffer boundary tests for the generic DRBG interface. */
+#ifdef CC3XX_CONFIG_DRBG_CTR_ENABLE
+    {drbg_ctr_limits_test, "CC3XX_DRBG_CTR_LIMITS", "CTR_DRBG request and reseed limits"},
+#endif
+#ifdef CC3XX_CONFIG_DRBG_HASH_ENABLE
+    {drbg_hash_limits_test, "CC3XX_DRBG_HASH_LIMITS", "Hash_DRBG request and reseed limits"},
+#endif
+#ifdef CC3XX_CONFIG_DRBG_HMAC_ENABLE
+    {drbg_hmac_limits_test, "CC3XX_DRBG_HMAC_LIMITS", "HMAC_DRBG request and reseed limits"},
+#endif
+#if defined(CC3XX_CONFIG_RNG_ENABLE) && \
+    (defined(CC3XX_CONFIG_DRBG_CTR_ENABLE) || \
+     defined(CC3XX_CONFIG_DRBG_HMAC_ENABLE) || \
+     defined(CC3XX_CONFIG_DRBG_HASH_ENABLE))
+    {drbg_rng_large_request_test, "CC3XX_DRBG_RNG_LARGE_REQUEST", "RNG splits large requests"},
+#endif
     /* df = derivative function, pr = prediction resistance */
 #if defined(CC3XX_CONFIG_DRBG_HASH_ENABLE) || \
     defined(CC3XX_CONFIG_RNG_DRBG_HASH)
