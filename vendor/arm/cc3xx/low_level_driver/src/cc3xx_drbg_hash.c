@@ -12,6 +12,7 @@
 #include "cc3xx_drbg_hash.h"
 #include "cc3xx_pka.h"
 #include "cc3xx_stdlib.h"
+#include "cc3xx_fatal_error.h"
 
 /**
  * @brief Ceiling of a / b
@@ -246,10 +247,12 @@ cc3xx_err_t cc3xx_lowlevel_drbg_hash_generate(
 
     if ((len_bits == 0) || (len_bits > CC3XX_DRBG_MAX_REQUEST_BITS) ||
         ((len_bits % 8) != 0)) {
+        NONFATAL_ERR(CC3XX_ERR_INVALID_INPUT_LENGTH);
         return CC3XX_ERR_INVALID_INPUT_LENGTH;
     }
 
     if (state->reseed_counter > CC3XX_DRBG_RESEED_INTERVAL) {
+        NONFATAL_ERR(CC3XX_ERR_DRBG_RESEED_REQUIRED);
         return CC3XX_ERR_DRBG_RESEED_REQUIRED;
     }
 

@@ -10,6 +10,7 @@
 #include "cc3xx_stdlib.h"
 #include "cc3xx_hmac.h"
 #include "cc3xx_drbg_hmac.h"
+#include "cc3xx_fatal_error.h"
 
 #ifndef CC3XX_CONFIG_FILE
 #include "cc3xx_config.h"
@@ -161,10 +162,12 @@ cc3xx_err_t cc3xx_lowlevel_drbg_hmac_generate(
     const cc3xx_hash_alg_t alg = CC3XX_HASH_ALG_SHA256;
 
     if ((len_bits == 0) || (len_bits > CC3XX_DRBG_MAX_REQUEST_BITS)) {
+        NONFATAL_ERR(CC3XX_ERR_INVALID_INPUT_LENGTH);
         return CC3XX_ERR_INVALID_INPUT_LENGTH;
     }
 
     if (state->reseed_counter > CC3XX_DRBG_RESEED_INTERVAL) {
+        NONFATAL_ERR(CC3XX_ERR_DRBG_RESEED_REQUIRED);
         return CC3XX_ERR_DRBG_RESEED_REQUIRED;
     }
 
