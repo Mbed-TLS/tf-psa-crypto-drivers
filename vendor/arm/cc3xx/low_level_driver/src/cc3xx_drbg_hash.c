@@ -244,16 +244,14 @@ cc3xx_err_t cc3xx_lowlevel_drbg_hash_generate(
      */
     uint32_t *p_reseed_counter = (uint32_t *) reseed_counter;
 
-    if (state->reseed_counter == UINT32_MAX) {
-        /* When we reach 2^32 invocations we must reseed */
-        return CC3XX_ERR_DRBG_RESEED_REQUIRED;
+    if ((len_bits == 0) || (len_bits > CC3XX_DRBG_MAX_REQUEST_BITS) ||
+        ((len_bits % 8) != 0)) {
+        return CC3XX_ERR_INVALID_INPUT_LENGTH;
     }
 
-    /* The implementation constraints the output length to be byte aligned to
-     * reduce complexity
-     */
-    assert(len_bits != 0);
-    assert((len_bits % 8) == 0);
+    if (state->reseed_counter > CC3XX_DRBG_RESEED_INTERVAL) {
+        return CC3XX_ERR_DRBG_RESEED_REQUIRED;
+    }
 
     if (additional_input_len && additional_input != NULL) {
         const uint8_t byte2 = 0x02;

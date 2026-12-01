@@ -252,7 +252,7 @@ static cc3xx_err_t drbg_get_random(uint8_t *buf, size_t length)
     }
 
     /* Add re-seeding capabilities */
-    if (p_drbg_context->state.reseed_counter == UINT32_MAX) {
+    if (p_drbg_context->state.reseed_counter > CC3XX_DRBG_RESEED_INTERVAL) {
 
         /* Get entropy to re-seed DRBG state */
         err = cc3xx_lowlevel_get_entropy(seed_material, entropy_buffer_size);
@@ -369,7 +369,21 @@ cc3xx_err_t cc3xx_lowlevel_rng_get_random(uint8_t *buf, size_t length,
         return CC3XX_ERR_SUCCESS;
 
     case CC3XX_RNG_DRBG:
-        return drbg_get_random(buf, length);
+        /* Bound each Generate request before converting bytes to bits.
+         * drbg_get_random() checks whether a reseed is needed for each chunk.
+         */
+        while (length) {
+            const size_t chunk = length > CC3XX_DRBG_MAX_REQUEST_BYTES ?
+                                 CC3XX_DRBG_MAX_REQUEST_BYTES : length;
+
+            err = drbg_get_random(buf, chunk);
+            if (err != CC3XX_ERR_SUCCESS) {
+                return err;
+            }
+            buf += chunk;
+            length -= chunk;
+        }
+        return CC3XX_ERR_SUCCESS;
     default:
         FATAL_ERR(CC3XX_ERR_RNG_INVALID_RNG);
         return CC3XX_ERR_RNG_INVALID_RNG;

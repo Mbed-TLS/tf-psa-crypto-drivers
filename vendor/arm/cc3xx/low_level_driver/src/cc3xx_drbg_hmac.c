@@ -159,6 +159,15 @@ cc3xx_err_t cc3xx_lowlevel_drbg_hmac_generate(
     size_t idx;
     size_t last_hmac_update_num = 0;
     const cc3xx_hash_alg_t alg = CC3XX_HASH_ALG_SHA256;
+
+    if ((len_bits == 0) || (len_bits > CC3XX_DRBG_MAX_REQUEST_BITS)) {
+        return CC3XX_ERR_INVALID_INPUT_LENGTH;
+    }
+
+    if (state->reseed_counter > CC3XX_DRBG_RESEED_INTERVAL) {
+        return CC3XX_ERR_DRBG_RESEED_REQUIRED;
+    }
+
     /* Special handling of aligned requests into aligned buffer. This allows
      * HW with particular alignment requirements to directly generate
      * random numbers into its buffers without need for temporary buffers, i.e.
@@ -166,11 +175,6 @@ cc3xx_err_t cc3xx_lowlevel_drbg_hmac_generate(
      */
     const bool request_is_word_aligned =
             ((uintptr_t)returned_bits & 0x3) == 0 && (BITS_TO_BYTES(len_bits) & 0x3) == 0;
-
-    if (state->reseed_counter == UINT32_MAX) {
-        /* When we reach 2^32 invocations we must reseed */
-        return CC3XX_ERR_DRBG_RESEED_REQUIRED;
-    }
 
     if (additional_input_len && additional_input != NULL) {
         data[0] = additional_input;

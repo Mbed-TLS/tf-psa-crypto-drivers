@@ -10,6 +10,7 @@
 
 #include <stdint.h>
 #include "cc3xx_error.h"
+#include "cc3xx_drbg_limits.h"
 
 #include "cc3xx_hash.h"
 
@@ -53,6 +54,11 @@ cc3xx_err_t cc3xx_lowlevel_drbg_hash_init(
 
 /**
  * @brief Generates random bits from the HASH_DRBG instance
+ *
+ * Requests must contain 1 to CC3XX_DRBG_MAX_REQUEST_BITS bits. Invalid
+ * lengths return CC3XX_ERR_INVALID_INPUT_LENGTH. After
+ * CC3XX_DRBG_RESEED_INTERVAL requests, CC3XX_ERR_DRBG_RESEED_REQUIRED is
+ * returned. Both errors leave the state and output unchanged.
  *
  * @param[in,out] state            Pointer to an instantiated HASH_DRBG generator
  * @param[in] len_bits             Size in bits to be generated. Must be byte aligned for simplicity

@@ -465,17 +465,15 @@ cc3xx_err_t cc3xx_lowlevel_drbg_ctr_generate(
     struct cc3xx_aes_state_t aes_state;
     size_t idx;
 
-    if (state->reseed_counter == UINT32_MAX) {
-        /* When we reach 2^32 invocations we must reseed */
+    if ((len_bits == 0) || (len_bits > CC3XX_DRBG_MAX_REQUEST_BITS) ||
+        ((len_bits % 8) != 0)) {
+        return CC3XX_ERR_INVALID_INPUT_LENGTH;
+    }
+
+    if (state->reseed_counter > CC3XX_DRBG_RESEED_INTERVAL) {
         NONFATAL_ERR(CC3XX_ERR_DRBG_RESEED_REQUIRED);
         return CC3XX_ERR_DRBG_RESEED_REQUIRED;
     }
-
-    /* The implementation constraints the output length to be byte aligned to
-     * reduce complexity
-     */
-    assert(len_bits != 0);
-    assert((len_bits % 8) == 0);
 
     if ((additional_input == NULL) && (additional_input_len != 0)) {
         FATAL_ERR(CC3XX_ERR_DRBG_INVALID_ADDITIONAL_INPUT);
