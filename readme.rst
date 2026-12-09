@@ -69,6 +69,14 @@ drivers they provide and maintain. Vendors are expected to supply documentation
 describing how to test their drivers, including any required tools, test cases
 and procedures.
 
+CC3XX assertions
+================
+
+Pass ``-DCC3XX_ENABLE_ASSERTIONS=ON`` to CMake to retain assertions in the
+CC3XX low-level and PSA driver libraries in optimized builds. It is recommended
+to set this option while developing, and configure it according to the
+required behaviour of ``CC3XX_ASSERT`` in production builds.
+
 *******
 License
 *******
