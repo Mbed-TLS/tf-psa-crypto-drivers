@@ -483,6 +483,9 @@ static cc3xx_err_t ecdsa_sign(bool is_deterministic, cc3xx_ec_curve_id_t curve_i
     cc3xx_pka_reg_id_t private_key_reg;
     cc3xx_err_t err;
 
+    *sig_r_size = 0;
+    *sig_s_size = 0;
+
 #if !defined(CC3XX_CONFIG_ECDSA_SIGN_DETERMINISTIC_ENABLE)
     if (is_deterministic) {
         NONFATAL_ERR(CC3XX_ERR_NOT_IMPLEMENTED);
@@ -578,8 +581,11 @@ static cc3xx_err_t ecdsa_sign(bool is_deterministic, cc3xx_ec_curve_id_t curve_i
             goto out;
         }
 
-        cc3xx_lowlevel_ec_multiply_point_by_scalar(&curve, &curve.generator, k_reg,
-                                         &temp_point);
+        err = cc3xx_lowlevel_ec_multiply_point_by_scalar(&curve, &curve.generator,
+                                                         k_reg, &temp_point);
+        if (err != CC3XX_ERR_SUCCESS) {
+            goto out;
+        }
         cc3xx_lowlevel_pka_copy(temp_point.x, sig_r_reg);
         cc3xx_lowlevel_pka_reduce(sig_r_reg);
 
