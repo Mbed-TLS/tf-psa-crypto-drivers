@@ -721,6 +721,12 @@ static cc3xx_err_t multiply_point_by_scalar_side_channel_protected(
     cc3xx_ec_point_projective final_carry_accumulator;
 
     cc3xx_ec_point_projective proj_p = cc3xx_lowlevel_ec_allocate_projective_point();
+    /* Convert before unmapping p and before allocating the precomputation table. */
+    err = cc3xx_lowlevel_ec_affine_to_jacobian_with_random_z(curve, p, &proj_p);
+    if (err != CC3XX_ERR_SUCCESS) {
+        goto out;
+    }
+
     cc3xx_ec_point_projective proj_neg_p = cc3xx_lowlevel_ec_allocate_projective_point();
     cc3xx_ec_point_projective proj_2p = cc3xx_lowlevel_ec_allocate_projective_point();
     cc3xx_ec_point_projective proj_neg_2p = cc3xx_lowlevel_ec_allocate_projective_point();
@@ -743,10 +749,6 @@ static cc3xx_err_t multiply_point_by_scalar_side_channel_protected(
     };
     const int32_t carry_table[8] = {0, -1, 0, 0, -1, 0, 0, -1};
 
-    /* This must be done before the unmap, so that p isn't mapped for the main
-     * part of this function.
-     */
-    cc3xx_lowlevel_ec_affine_to_jacobian_with_random_z(curve, p, &proj_p);
     cc3xx_lowlevel_pka_unmap_physical_registers();
 
     /* calculate the necessary multiples */
@@ -840,13 +842,14 @@ static cc3xx_err_t multiply_point_by_scalar_side_channel_protected(
         err |= cc3xx_lowlevel_ec_jacobian_to_affine(curve, &accumulator, res);
     }
 
+    cc3xx_lowlevel_ec_free_projective_point(&final_carry_accumulator);
+    cc3xx_lowlevel_ec_free_projective_point(&proj_neg_p);
+out:
     if (err != CC3XX_ERR_SUCCESS) {
         cc3xx_lowlevel_pka_clear(res->x);
         cc3xx_lowlevel_pka_clear(res->y);
     }
 
-    cc3xx_lowlevel_ec_free_projective_point(&final_carry_accumulator);
-    cc3xx_lowlevel_ec_free_projective_point(&proj_neg_p);
     cc3xx_lowlevel_ec_free_projective_point(&proj_p);
     cc3xx_lowlevel_ec_free_projective_point(&accumulator);
 

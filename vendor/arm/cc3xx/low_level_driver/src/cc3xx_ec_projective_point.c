@@ -56,20 +56,22 @@ void cc3xx_lowlevel_ec_projective_point_make_infinity(const cc3xx_ec_point_proje
     cc3xx_lowlevel_pka_clear(res->z);                  /* z = 0 */
 }
 
-void cc3xx_lowlevel_ec_affine_to_jacobian_with_random_z(const cc3xx_ec_curve_t *curve,
-                                                        const cc3xx_ec_point_affine *p,
-                                                        const cc3xx_ec_point_projective *res)
+cc3xx_err_t cc3xx_lowlevel_ec_affine_to_jacobian_with_random_z(
+    const cc3xx_ec_curve_t *curve, const cc3xx_ec_point_affine *p,
+    const cc3xx_ec_point_projective *res)
 {
 #ifndef CC3XX_CONFIG_DPA_MITIGATIONS_ENABLE
-    return cc3xx_lowlevel_ec_affine_to_jacobian(curve, p, res);
+    cc3xx_lowlevel_ec_affine_to_jacobian(curve, p, res);
+    return CC3XX_ERR_SUCCESS;
 #else
     cc3xx_pka_reg_id_t temp = cc3xx_lowlevel_pka_allocate_reg();
+    cc3xx_err_t err;
 
-    /* Z is random, between 0 and N-1. Realistically, the RNG will never output
-     * 0.
-     */
     do {
-        cc3xx_lowlevel_pka_set_to_random_within_modulus(res->z);
+        err = cc3xx_lowlevel_pka_set_to_random_within_modulus(res->z);
+        if (err != CC3XX_ERR_SUCCESS) {
+            goto out;
+        }
     } while (cc3xx_lowlevel_pka_are_equal_si(res->z, 0));
 
     /* Construct Z^2 */
@@ -84,7 +86,9 @@ void cc3xx_lowlevel_ec_affine_to_jacobian_with_random_z(const cc3xx_ec_curve_t *
     /* Divide Y by Z^3 */
     cc3xx_lowlevel_pka_mod_mul(p->y, temp, res->y);
 
+out:
     cc3xx_lowlevel_pka_free_reg(temp);
+    return err;
 #endif /* CC3XX_CONFIG_DPA_MITIGATIONS_ENABLE */
 }
 

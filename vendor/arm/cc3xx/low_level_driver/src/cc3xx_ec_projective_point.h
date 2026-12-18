@@ -92,10 +92,12 @@ void cc3xx_lowlevel_ec_affine_to_jacobian(const cc3xx_ec_curve_t *curve,
  * @param[in] curve              A pointer to an initialized curve object
  * @param[in] p                  A pointer to the affine point to convert.
  * @param[in] res                A pointer to the Jacobian point object.
+ *
+ * @return                       CC3XX_ERR_SUCCESS or the error from generating Z.
  */
-void cc3xx_lowlevel_ec_affine_to_jacobian_with_random_z(const cc3xx_ec_curve_t *curve,
-                                                        const cc3xx_ec_point_affine *p,
-                                                        const cc3xx_ec_point_projective *res);
+cc3xx_err_t cc3xx_lowlevel_ec_affine_to_jacobian_with_random_z(
+    const cc3xx_ec_curve_t *curve, const cc3xx_ec_point_affine *p,
+    const cc3xx_ec_point_projective *res);
 
 /**
  * @brief                        Convert a Jacobian-form projective point to an

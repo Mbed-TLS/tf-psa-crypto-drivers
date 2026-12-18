@@ -67,6 +67,9 @@ cc3xx_err_t cc3xx_lowlevel_ecdh(cc3xx_ec_curve_id_t curve_id,
 
     err = cc3xx_lowlevel_ec_multiply_point_by_scalar(&curve, &public_key_point, private_key_reg,
                                            &shared_key_point);
+    if (err != CC3XX_ERR_SUCCESS) {
+        goto out;
+    }
 
     /* SEC1 paragraph 3.3.1: Output the x coordinate only as the shared secret */
     cc3xx_lowlevel_pka_read_reg_swap_endian(shared_key_point.x, shared_secret, curve.modulus_size);

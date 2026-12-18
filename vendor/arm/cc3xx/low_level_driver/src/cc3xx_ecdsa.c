@@ -277,6 +277,9 @@ cc3xx_err_t cc3xx_lowlevel_ecdsa_getpub(cc3xx_ec_curve_id_t curve_id,
 
     err = cc3xx_lowlevel_ec_multiply_point_by_scalar(&curve, &curve.generator, private_key_reg,
                                            &public_key_point);
+    if (err != CC3XX_ERR_SUCCESS) {
+        goto out;
+    }
 
     cc3xx_lowlevel_pka_read_reg_swap_endian(public_key_point.x, public_key_x, curve.modulus_size);
     cc3xx_lowlevel_pka_read_reg_swap_endian(public_key_point.y, public_key_y, curve.modulus_size);
@@ -443,8 +446,12 @@ cc3xx_err_t cc3xx_lowlevel_ecdsa_verify(cc3xx_ec_curve_id_t curve_id,
                                                       &public_key_point, v_reg,
                                                       &calculated_r_point);
     if (err != CC3XX_ERR_SUCCESS) {
-        FATAL_ERR(CC3XX_ERR_ECDSA_SIGNATURE_INVALID);
-        err = CC3XX_ERR_ECDSA_SIGNATURE_INVALID;
+        if (err == CC3XX_ERR_EC_POINT_IS_INFINITY || err == CC3XX_ERR_EC_CURVE_NOT_SUPPORTED) {
+            FATAL_ERR(CC3XX_ERR_ECDSA_SIGNATURE_INVALID);
+            err = CC3XX_ERR_ECDSA_SIGNATURE_INVALID;
+        } else if (err == CC3XX_ERR_DFA_VIOLATION) {
+            FATAL_ERR(CC3XX_ERR_DFA_VIOLATION);
+        }
         goto out;
     }
 
