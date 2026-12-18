@@ -410,6 +410,10 @@ static cc3xx_err_t blind_scalar(const cc3xx_ec_curve_t *curve, cc3xx_pka_reg_id_
 
     err = cc3xx_lowlevel_rng_get_random_uint(CC3XX_CONFIG_EC_DPA_MAX_BLIND_MULTIPLE,
                                              &rand, CC3XX_RNG_DRBG);
+    if (err != CC3XX_ERR_SUCCESS) {
+        goto out;
+    }
+
     /* res = scalar + n * rand */
     cc3xx_lowlevel_pka_add(scalar, curve->order, res);
     for (idx = 1; idx < CC3XX_CONFIG_EC_DPA_MAX_BLIND_MULTIPLE; idx++) {
@@ -421,6 +425,7 @@ static cc3xx_err_t blind_scalar(const cc3xx_ec_curve_t *curve, cc3xx_pka_reg_id_
         }
     }
 
+out:
     cc3xx_lowlevel_pka_free_reg(zero_reg);
     return err;
 }
@@ -449,20 +454,23 @@ static bool pad_scalar(const cc3xx_ec_curve_t *curve, cc3xx_pka_reg_id_t scalar,
 }
 
 #ifdef CC3XX_CONFIG_DPA_MITIGATIONS_ENABLE
-static bool split_scalar(const cc3xx_ec_curve_t *curve, cc3xx_pka_reg_id_t scalar,
-                         cc3xx_pka_reg_id_t random, cc3xx_pka_reg_id_t quotient,
-                         cc3xx_pka_reg_id_t remainder)
+static cc3xx_err_t split_scalar(const cc3xx_ec_curve_t *curve, cc3xx_pka_reg_id_t scalar,
+                                cc3xx_pka_reg_id_t random, cc3xx_pka_reg_id_t quotient,
+                                cc3xx_pka_reg_id_t remainder)
 {
     cc3xx_err_t err;
 
     do {
         /* Roughly half of the size of the scalar */
         err = cc3xx_lowlevel_pka_set_to_random(random, curve->modulus_size * 8 / 2);
+        if (err != CC3XX_ERR_SUCCESS) {
+            return err;
+        }
         cc3xx_lowlevel_pka_div(scalar, random, quotient, remainder);
     } while (cc3xx_lowlevel_pka_are_equal_si(quotient, 0)
              || cc3xx_lowlevel_pka_are_equal_si(remainder, 0));
 
-    return err;
+    return CC3XX_ERR_SUCCESS;
 }
 #endif /* CC3XX_CONFIG_DPA_MITIGATIONS_ENABLE */
 
