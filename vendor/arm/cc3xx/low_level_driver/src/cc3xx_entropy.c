@@ -176,13 +176,21 @@ static cc3xx_err_t repetition_count_test(const uint32_t *buf, size_t word_count,
                 ++(*run_count);
             }
             if (*run_count >= cutoff) {
-                FATAL_ERR(CC3XX_ERR_RNG_SP800_90B_REPETITION_COUNT_TEST_FAIL);
                 return CC3XX_ERR_RNG_SP800_90B_REPETITION_COUNT_TEST_FAIL;
             }
         }
     }
 
     return CC3XX_ERR_SUCCESS;
+}
+
+static bool adaptive_cutoff_reached(size_t total_bits_count, size_t number_of_0s)
+{
+    const size_t bits_left = SP800_90B_ADAPTIVE_PROPORTION_WINDOW_SIZE - total_bits_count;
+
+    /* Even if every remaining bit is zero, the final count must exceed the low cutoff. */
+    return number_of_0s >= g_entropy_tests_config.high_threshold ||
+           number_of_0s + bits_left <= g_entropy_tests_config.low_threshold;
 }
 
 /* SP800-90B section 4.4.2 */
@@ -206,12 +214,7 @@ static cc3xx_err_t adaptive_proportion_test(const uint32_t *buf,
         *total_bits_count += BYTES_TO_BITS(counted_bytes);
         buf_size -= counted_bytes;
 
-        const size_t bits_left = SP800_90B_ADAPTIVE_PROPORTION_WINDOW_SIZE - *total_bits_count;
-
-        /* Even if every remaining bit is zero, the final count must exceed the low cutoff. */
-        if (*number_of_0s >= g_entropy_tests_config.high_threshold ||
-            *number_of_0s + bits_left <= g_entropy_tests_config.low_threshold) {
-            FATAL_ERR(CC3XX_ERR_RNG_SP800_90B_ADAPTIVE_PROPORTION_TEST_FAIL);
+        if (adaptive_cutoff_reached(*total_bits_count, *number_of_0s)) {
             return CC3XX_ERR_RNG_SP800_90B_ADAPTIVE_PROPORTION_TEST_FAIL;
         }
 
@@ -287,6 +290,16 @@ cc3xx_err_t cc3xx_lowlevel_get_entropy(uint32_t *entropy, size_t entropy_len)
 
     assert((entropy_len % CC3XX_TRNG_SAMPLE_SIZE) == 0);
 
+    /* A returning fatal handler must not let a new call resume a failed source. */
+    if (adaptive_cutoff_reached(p_entropy_tests->total_bits_count,
+                                p_entropy_tests->number_of_0s)) {
+        return CC3XX_ERR_RNG_SP800_90B_ADAPTIVE_PROPORTION_TEST_FAIL;
+    }
+    if (p_entropy_tests->number_of_contiguous_0s >= g_entropy_tests_config.repetition_count ||
+        p_entropy_tests->number_of_contiguous_1s >= g_entropy_tests_config.repetition_count) {
+        return CC3XX_ERR_RNG_SP800_90B_REPETITION_COUNT_TEST_FAIL;
+    }
+
     if (!CC3XX_IS_NOISE_SOURCE_CONTEXT_VALID(&g_trng_ctx)) {
         cc3xx_lowlevel_noise_source_context_init(&g_trng_ctx);
         /* Perform any required configuration on the Noise Source first */
@@ -333,7 +346,19 @@ cc3xx_err_t cc3xx_lowlevel_get_entropy(uint32_t *entropy, size_t entropy_len)
 cleanup:
         cc3xx_lowlevel_noise_source_finish();
         if (err != CC3XX_ERR_SUCCESS) {
+            if (entropy_len != 0) {
+                memset(entropy, 0, entropy_len);
+            }
+            p_entropy_tests->startup_done = false;
             retry = cc3xx_lowlevel_noise_source_bump_parameters(&g_trng_ctx);
+            if (retry) {
+                NONFATAL_ERR(err);
+                /* Start a fresh APT window, but keep any ongoing repetition run. */
+                p_entropy_tests->total_bits_count = 0;
+                p_entropy_tests->number_of_0s = 0;
+            } else {
+                FATAL_ERR(err);
+            }
         }
     } while ((err != CC3XX_ERR_SUCCESS) && retry);
 
