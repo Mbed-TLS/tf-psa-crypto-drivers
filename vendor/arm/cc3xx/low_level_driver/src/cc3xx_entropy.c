@@ -98,10 +98,7 @@ static struct {
                                 *   number of same symbols as that would imply that the
                                 *   the other symbol is above the high threshold
                                 */
-    uint32_t repetition_count; /*!< During an observation window of length W, we
-                                *   do not want to see more than repetition_count
-                                *   consecutive repetitions
-                                */
+    uint32_t repetition_count; /*!< A run of this many identical samples fails. */
 } g_entropy_tests_config = {
     SP800_90B_ADAPTIVE_PROPORTION_CUTOFF_RATE,
     (SP800_90B_ADAPTIVE_PROPORTION_WINDOW_SIZE -
@@ -166,19 +163,27 @@ static cc3xx_err_t repetition_count_test(const uint32_t *buf, size_t word_count,
                                          size_t *number_of_contiguous_0s,
                                          size_t *number_of_contiguous_1s)
 {
+    const size_t cutoff = g_entropy_tests_config.repetition_count;
+
     for (size_t idx = 0; idx < word_count; idx++) {
         const uint32_t w = buf[idx];
 
         for (int i = BYTES_TO_BITS(sizeof(uint32_t)) - 1; i >= 0; i--) {
+            size_t *run_count;
+
             if ((w >> i) & 0x1UL) {
-                (*number_of_contiguous_1s)++;
+                run_count = number_of_contiguous_1s;
                 *number_of_contiguous_0s = 0;
             } else {
-                (*number_of_contiguous_0s)++;
+                run_count = number_of_contiguous_0s;
                 *number_of_contiguous_1s = 0;
             }
-            if (((*number_of_contiguous_0s) == g_entropy_tests_config.repetition_count) ||
-                ((*number_of_contiguous_1s) == g_entropy_tests_config.repetition_count)) {
+
+            /* Keep a stuck run at the cutoff across retries. */
+            if (*run_count < cutoff) {
+                ++(*run_count);
+            }
+            if (*run_count >= cutoff) {
                 FATAL_ERR(CC3XX_ERR_RNG_SP800_90B_REPETITION_COUNT_TEST_FAIL);
                 return CC3XX_ERR_RNG_SP800_90B_REPETITION_COUNT_TEST_FAIL;
             }
