@@ -276,7 +276,6 @@ static cc3xx_err_t trng_wait_for_sample(struct cc3xx_noise_source_ctx_t *ctx)
 
     if (attempt_count == CC3XX_CONFIG_RNG_MAX_ATTEMPTS) {
         trng_finish();
-        FATAL_ERR(CC3XX_ERR_RNG_TOO_MANY_ATTEMPTS);
         return CC3XX_ERR_RNG_TOO_MANY_ATTEMPTS;
     }
 
