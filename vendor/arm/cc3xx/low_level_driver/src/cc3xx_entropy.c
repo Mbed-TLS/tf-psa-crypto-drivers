@@ -89,20 +89,12 @@ static struct cc3xx_noise_source_ctx_t g_trng_ctx = CC3XX_NOISE_SOURCE_CONTEXT_I
 
 /* Static configuration item for the entropy source continuous health tests */
 static struct {
-    uint32_t high_threshold;   /*!< During an observation window W, we do not want to
-                                *   observe more than this number of same symbols
-                                */
-    uint32_t  low_threshold;   /*!< For a binary source, the low_threshold is the
-                                *   complementary of the high_threshold wrt the window
-                                *   length (W). We don't want to observe less than this
-                                *   number of same symbols as that would imply that the
-                                *   the other symbol is above the high threshold
-                                */
+    uint32_t high_threshold;   /*!< Cutoff for either bit value in the current window. */
+    uint32_t low_threshold;    /*!< Lower cutoff for the zero count in a full window. */
     uint32_t repetition_count; /*!< A run of this many identical samples fails. */
 } g_entropy_tests_config = {
     SP800_90B_ADAPTIVE_PROPORTION_CUTOFF_RATE,
-    (SP800_90B_ADAPTIVE_PROPORTION_WINDOW_SIZE -
-        SP800_90B_ADAPTIVE_PROPORTION_CUTOFF_RATE),
+    SP800_90B_ADAPTIVE_PROPORTION_WINDOW_SIZE - SP800_90B_ADAPTIVE_PROPORTION_CUTOFF_RATE,
     SP800_90B_REPETITION_COUNT_CUTOFF_RATE
 };
 
@@ -214,15 +206,18 @@ static cc3xx_err_t adaptive_proportion_test(const uint32_t *buf,
         *total_bits_count += BYTES_TO_BITS(counted_bytes);
         buf_size -= counted_bytes;
 
+        const size_t bits_left = SP800_90B_ADAPTIVE_PROPORTION_WINDOW_SIZE - *total_bits_count;
+
+        /* Even if every remaining bit is zero, the final count must exceed the low cutoff. */
+        if (*number_of_0s >= g_entropy_tests_config.high_threshold ||
+            *number_of_0s + bits_left <= g_entropy_tests_config.low_threshold) {
+            FATAL_ERR(CC3XX_ERR_RNG_SP800_90B_ADAPTIVE_PROPORTION_TEST_FAIL);
+            return CC3XX_ERR_RNG_SP800_90B_ADAPTIVE_PROPORTION_TEST_FAIL;
+        }
+
         if (*total_bits_count == SP800_90B_ADAPTIVE_PROPORTION_WINDOW_SIZE) {
-            if ((*number_of_0s >= g_entropy_tests_config.high_threshold) ||
-                (*number_of_0s <= g_entropy_tests_config.low_threshold)) {
-                FATAL_ERR(CC3XX_ERR_RNG_SP800_90B_ADAPTIVE_PROPORTION_TEST_FAIL);
-                return CC3XX_ERR_RNG_SP800_90B_ADAPTIVE_PROPORTION_TEST_FAIL;
-            } else {
-                *number_of_0s = 0;
-                *total_bits_count = 0;
-            }
+            *number_of_0s = 0;
+            *total_bits_count = 0;
         }
 
         /* Move the buf pointer in case we still have to process bits from this entropy collection */
@@ -369,7 +364,8 @@ cc3xx_lowlevel_entropy_sp800_90b_set_config(uint32_t high_threshold,
     }
 
     g_entropy_tests_config.high_threshold = high_threshold;
-    g_entropy_tests_config.low_threshold = SP800_90B_ADAPTIVE_PROPORTION_WINDOW_SIZE - high_threshold;
+    g_entropy_tests_config.low_threshold =
+        SP800_90B_ADAPTIVE_PROPORTION_WINDOW_SIZE - high_threshold;
     g_entropy_tests_config.repetition_count = repetition_count;
 
     return CC3XX_ERR_SUCCESS;
